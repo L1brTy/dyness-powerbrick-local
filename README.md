@@ -1,5 +1,7 @@
 # Dyness PowerBrick Local (HACS)
 
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=L1brTy&repository=dyness-powerbrick-local&category=integration)
+
 Native **Home Assistant Custom Integration** (zero external dependencies, no Docker, no Mosquitto required) for local monitoring and optional cloud filtering of **Dyness PowerBrick Plus** batteries using the **BL602 WiFi dongle (`DAG-ZH-LV-3.3`)**.
 
 No extra cable to the CAN/RS485 port is needed: the dongle already speaks **plaintext MQTT 3.1.1 (TCP port `1883`)** with `euiot.dyness.com` and sends Pylontech/Dyness ASCII frames (`42H`, `44H`, `62H`, `63H`, `65H`, `93H`, `94H`, `96H`) wrapped in JSON.
@@ -28,11 +30,12 @@ No extra cable to the CAN/RS485 port is needed: the dongle already speaks **plai
 
 ## Installation (HACS)
 
-1. Open **HACS → Integrations → ⋮ → Custom repositories**.
-2. Add this repository URL with category **Integration**.
-3. Install **Dyness PowerBrick Local** and restart Home Assistant.
-4. Go to **Settings → Devices & Services → Add Integration → Dyness PowerBrick Local**.
-5. Pick your settings:
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=L1brTy&repository=dyness-powerbrick-local&category=integration)
+
+1. Click the button above (or open **HACS → Integrations → ⋮ → Custom repositories** and add `https://github.com/L1brTy/dyness-powerbrick-local` with category **Integration**).
+2. Install **Dyness PowerBrick Local** and restart Home Assistant.
+3. Go to **Settings → Devices & Services → Add Integration → Dyness PowerBrick Local**.
+4. Pick your settings:
    - **Listen port:** `1885` *(default – avoids colliding with the Mosquitto add-on on `1883`/`1884`; use `1883` if nothing else binds it)*
    - **Proxy mode:** `tee` *(or `offline`)*
    - **Cloud filter mode:** `log` first to inspect cloud traffic, then switch to `allowlist`
@@ -65,7 +68,7 @@ The dongle connects to `euiot.dyness.com:1883` (cannot be changed on the dongle 
 
 ## Kurz-Anleitung (Deutsch)
 
-1. Dieses Repo in **HACS** als benutzerdefiniertes Repository (**Integration**) hinzufügen, **Dyness PowerBrick Local** installieren und Home Assistant neu starten.
+1. Auf den **Open in HACS**-Button oben klicken (oder `https://github.com/L1brTy/dyness-powerbrick-local` manuell in **HACS → Integrationen → ⋮ → Benutzerdefinierte Repositories** als **Integration** hinzufügen), **Dyness PowerBrick Local** installieren und Home Assistant neu starten.
 2. Integration hinzufügen – Standard-Port ist **`1885`** (weicht Mosquitto auf `1883`/`1884` aus).
 3. In der **UniFi Dream Machine Pro**:
    - **DNS-Rewrite (`Host A`):** `euiot.dyness.com` → `<HA-IP>`
