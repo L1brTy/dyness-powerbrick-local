@@ -368,6 +368,68 @@ class TestProxyServer(unittest.IsolatedAsyncioTestCase):
             any(k == "battery" and key == "PACK00000000000099" and st["soc_pct"] == 50.0 for k, key, st in events)
         )
 
+    async def test_raw_cr_in_data_json_and_dongle_subtopic_isolation(self) -> None:
+        events: list[tuple[str, str, dict]] = []
+        proxy = server_mod.DynessMqttProxyServer(
+            server_mod.ProxyConfig(
+                listen_host="127.0.0.1",
+                listen_port=0,
+                proxy_mode="offline",
+            ),
+            lambda kind, key, state: events.append((kind, key, state)),
+        )
+        await proxy.async_start()
+        try:
+            r, w = await asyncio.open_connection("127.0.0.1", proxy.bound_port)
+            w.write(mqtt_codec.encode_connect("TESTDONGLE03"))
+            await w.drain()
+            await mqtt_codec.read_mqtt_packet(r)
+
+            dongle_info = json.dumps(
+                {
+                    "dongleSn": "TESTDONGLE03",
+                    "model": "DAG-ZH-LV-3.3",
+                    "acqCycle": "300",
+                    "WiFi": {"SSID": "example-wifi", "ip": "192.0.2.10", "strength": "95"},
+                }
+            )
+            w.write(mqtt_codec.encode_publish("/dyness/dongle/TESTDONGLE03", dongle_info))
+            # Sub-topic reply must NOT overwrite dongle metadata with None.
+            w.write(
+                mqtt_codec.encode_publish(
+                    "/dyness/dongle/set/TESTDONGLE03",
+                    json.dumps({"dongleSn": "TESTDONGLE03", "result": "ok"}),
+                )
+            )
+            # Simulate BL602 raw unescaped CR (0x0D) inside JSON string values.
+            frame_94 = _make_frame(2, 0x46, 0, _build_sn_info(2, "PACK00000000000088"))
+            frame_42 = _make_frame(
+                2, 0x46, 0,
+                _build_42h_info(2, [3300] * 16, [25.0, 20.0, 20.0, 20.0, 20.0], 0.0, 52.8, 157.0, 314.0, 1),
+            )
+            raw_json = (
+                '{"dongleSn":"TESTDONGLE03","dataMap":'
+                f'{{"94H":"{frame_94}","42H":"{frame_42}"}}}}'
+            )
+            w.write(mqtt_codec.encode_publish("/dyness/data/TESTDONGLE03", raw_json, qos=1, packet_id=9))
+            await w.drain()
+            puback = await mqtt_codec.read_mqtt_packet(r)
+            self.assertEqual(puback[0], mqtt_codec.MQTT_PUBACK)
+            w.close()
+            await w.wait_closed()
+            await asyncio.sleep(0.05)
+        finally:
+            await proxy.async_stop()
+
+        dongle_events = [st for k, key, st in events if k == "dongle" and key == "TESTDONGLE03"]
+        self.assertEqual(len(dongle_events), 1)
+        self.assertEqual(dongle_events[0]["acq_cycle_s"], 300)
+        self.assertEqual(dongle_events[0]["wifi_ssid"], "example-wifi")
+        self.assertEqual(dongle_events[0]["wifi_strength"], 95)
+        self.assertTrue(
+            any(k == "battery" and key == "PACK00000000000088" and st["soc_pct"] == 50.0 for k, key, st in events)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

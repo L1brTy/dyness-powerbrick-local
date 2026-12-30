@@ -76,6 +76,7 @@ class DynessMqttProxyServer:
         )
         self._server: asyncio.AbstractServer | None = None
         self._client_tasks: set[asyncio.Task[None]] = set()
+        self._dongle_state: dict[str, dict[str, Any]] = {}
         self._proxy_key = f"port_{config.listen_port}"
         self.proxy_state: dict[str, Any] = {
             "connected_clients": 0,
@@ -171,10 +172,14 @@ class DynessMqttProxyServer:
 
         text = payload_bytes.decode("utf-8", errors="replace").strip()
         try:
-            payload = json.loads(text)
-        except json.JSONDecodeError:
-            _LOGGER.debug(
-                "Battery -> Cloud non-JSON topic=%s (%d B)", topic, len(payload_bytes)
+            # BL602 firmware embeds raw CR (0x0D) inside Pylontech frame JSON strings.
+            payload = json.loads(text, strict=False)
+        except json.JSONDecodeError as err:
+            _LOGGER.warning(
+                "Battery -> Cloud invalid JSON topic=%s (%d B): %s",
+                topic,
+                len(payload_bytes),
+                err,
             )
             self._emit_proxy_state()
             return
@@ -188,16 +193,22 @@ class DynessMqttProxyServer:
             self._emit_proxy_state()
             return
 
-        if topic.startswith("/dyness/dongle/"):
+        topic_parts = topic.strip("/").split("/")
+        if len(topic_parts) == 3 and topic_parts[:2] == ["dyness", "dongle"]:
             dongle_sn, flat = decode_dongle_payload(topic, payload)
+            merged = self._dongle_state.get(dongle_sn, {}).copy()
+            for key, value in flat.items():
+                if value is not None:
+                    merged[key] = value
+            self._dongle_state[dongle_sn] = merged
             _LOGGER.debug(
                 "Dongle %s model=%s fw=%s acqCycle=%s",
                 dongle_sn,
-                flat.get("model"),
-                flat.get("firmware_version"),
-                flat.get("acq_cycle_s"),
+                merged.get("model"),
+                merged.get("firmware_version"),
+                merged.get("acq_cycle_s"),
             )
-            self._on_state(KIND_DONGLE, dongle_sn, flat)
+            self._on_state(KIND_DONGLE, dongle_sn, dict(merged))
             self._emit_proxy_state()
             return
 
