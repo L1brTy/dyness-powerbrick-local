@@ -145,12 +145,26 @@ class DynessMqttProxyServer:
         """Close the listening socket and cancel active client sessions."""
         if self._server is not None:
             self._server.close()
-            await self._server.wait_closed()
-            self._server = None
+        # Cancel active sessions and close sockets BEFORE wait_closed() so
+        # Python 3.12+/3.14 asyncio never deadlocks during HA config reload.
         for task in list(self._client_tasks):
             task.cancel()
+        for writer in list(self._dongle_writers.values()):
+            writer.close()
         if self._client_tasks:
-            await asyncio.gather(*self._client_tasks, return_exceptions=True)
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(*self._client_tasks, return_exceptions=True),
+                    timeout=3.0,
+                )
+            except TimeoutError:
+                _LOGGER.debug("Timed out waiting for client tasks to stop")
+        if self._server is not None:
+            try:
+                await asyncio.wait_for(self._server.wait_closed(), timeout=3.0)
+            except TimeoutError:
+                _LOGGER.debug("Timed out waiting for server socket to close")
+            self._server = None
         self._client_tasks.clear()
         self._dongle_writers.clear()
         self.proxy_state["connected_clients"] = 0
@@ -605,8 +619,8 @@ class DynessMqttProxyServer:
                 if writer is not None:
                     writer.close()
                     try:
-                        await writer.wait_closed()
-                    except OSError:
+                        await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
+                    except (OSError, TimeoutError):
                         pass
             self.proxy_state["connected_clients"] = max(
                 0, self.proxy_state["connected_clients"] - 1

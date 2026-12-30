@@ -542,6 +542,31 @@ class TestProxyServer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dongle_custom[-1]["heating_end_time"], "12:00")
         self.assertEqual(dongle_custom[-1]["heating_mode"], "custom")
 
+    async def test_async_stop_does_not_deadlock_with_active_client(self) -> None:
+        proxy = server_mod.DynessMqttProxyServer(
+            server_mod.ProxyConfig(
+                listen_host="127.0.0.1",
+                listen_port=0,
+                proxy_mode="offline",
+            ),
+            lambda kind, key, state: None,
+        )
+        await proxy.async_start()
+        r, w = await asyncio.open_connection("127.0.0.1", proxy.bound_port)
+        try:
+            w.write(mqtt_codec.encode_connect("TESTDONGLE_STOP"))
+            await w.drain()
+            await mqtt_codec.read_mqtt_packet(r)
+            # Keep client socket intentionally open while calling async_stop().
+            await asyncio.wait_for(proxy.async_stop(), timeout=2.0)
+        finally:
+            w.close()
+            try:
+                await w.wait_closed()
+            except OSError:
+                pass
+        self.assertEqual(proxy.proxy_state["connected_clients"], 0)
+
 
 class TestHeatingCodec(unittest.TestCase):
     def test_read_and_write_frames_roundtrip(self) -> None:
