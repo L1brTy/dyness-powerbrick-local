@@ -20,11 +20,16 @@ No extra cable to the CAN/RS485 port is needed: the dongle already speaks **plai
   - `log` – passes all packets and logs every `CLOUD_TX` topic & payload preview (recommended for initial inspection).
   - `allowlist` – passes only MQTT protocol ACKs (`CONNACK`/`SUBACK`/`PUBACK`/`PINGRESP`) and drops all `PUBLISH` commands / OTA triggers (sending `PUBACK` for QoS 1 so the cloud stops retrying).
 - **All sensors exposed natively per device:**
-  - **Per Battery (`Master` / `Slave`, keyed by real serial number from `94H`):** SoC, power, current, pack voltage, status, cycles, remaining/total Ah & kWh, min/max/spread cell voltage, **all 16 individual cell voltages**, BMS/PCB temperature, all 4 cell temperature probes (+ min/max), alarm status, firmware version, BMS serial number, role.
+  - **Per Battery (`Master` / `Slave`, keyed by real serial number from `94H`):** SoC, power, current, pack voltage, status, cycles, remaining/total Ah & kWh, min/max/spread cell voltage, **all 16 individual cell voltages**, BMS/PCB temperature, all 4 cell temperature probes (+ min/max), alarm status, **BMS status flags** (`0x0e80`/`0x0e00`/`0x0e60`), **`Heating active` binary sensor**, firmware version, BMS serial number, role.
   - **System (`65H` / `63H`):** aggregate voltage/current/power, SoC, SoH, module count, max/min cell (+ module/cell index attributes), cell & BMS temperatures, charge/discharge voltage & current limits.
-  - **WiFi Dongle (`DAG-ZH-LV-3.3`):** model, firmware, hardware version, `acqCycle`, SSID, IP, signal strength.
-  - **Local Proxy Diagnostics:** connected clients, packets received, blocked cloud packets, last packet timestamp, last cloud TX topic, last blocked cloud TX topic.
+  - **WiFi Dongle (`DAG-ZH-LV-3.3`):** model, firmware, hardware version, `acqCycle`, SSID, IP, signal strength, **`Heating mode` selector** (`Default` / `Performance` / `Custom`), and read-only diagnostic poll buttons (`0x010D` heating config / `0x010C`).
+  - **Local Proxy Diagnostics:** connected clients, packets received, blocked cloud packets, last packet timestamp, last cloud TX topic, last blocked cloud TX topic, **last battery reply topic**.
+- **Local Heating Control (works in `allowlist` & `offline` mode!):**
+  - Switch between `Default`, `Performance` (`18 °C → 22 °C`), and `Custom` (time window, `10–20 °C` on / `15–25 °C` off, hysteresis ≥ 5 °C) via the **`Heating mode`** select entity or the `dyness_powerbrick_local.set_heating` service.
+  - Read back the stored schedule directly from the battery via **`Read heating config (0x010D)`** (`op=0x03`, 32-byte reply with CRC-16/XMODEM verification).
+  - *Tip:* Dyness internal heating pads draw power behind the BMS shunt (invisible to inverters like Deye); combine `(-inverter_battery_power) - dyness_system_power` as a template sensor to see real internal heating power.
 - **Zero credentials leaked:** `CONNECT` usernames/passwords are never logged or exposed.
+- **Full EN + DE translations**, including all 16 cell voltages and cell temperature probes.
 
 ---
 
@@ -85,9 +90,21 @@ The dongle connects to `euiot.dyness.com:1883` (cannot be changed on the dongle 
 - **Topics (Battery → Cloud):**
   - `/dyness/keepalive/<dongleSn>` – JSON `PINGREQ` keepalive
   - `/dyness/dongle/<dongleSn>` – JSON metadata (`model`, `firmwareVer`, `hardwareVer`, `acqCycle`, `WiFi`)
-  - `/dyness/data/<dongleSn>` – JSON with `dataMap` containing `~...<CHKSUM>\r` ASCII frames:
+  - `/dyness/data/<dongleSn>` – JSON with `dataMap` containing `~...<CHKSUM>\r` ASCII frames (note: BL602 firmware emits raw `0x0D` CR bytes inside JSON strings; parsed with `strict=False`):
     - `62H` / `63H` / `65H` (`ADR=01`): system alarm flags, charge/discharge limits, aggregate metrics
-    - `42H` / `44H` / `93H` / `94H` / `96H` (`ADR=02` Master, `ADR>=03` Slaves): 16 cell voltages (`mV`), 5 temperatures (`(raw-2731)/10 °C`; index `0` = BMS/PCB temp, `1..4` = cell probes), current (`int16 / 100 A`), pack voltage (`mV`), cycles, 24-bit remaining/total capacity (`mAh`), alarms, BMS SN, battery SN, firmware version.
+    - `42H` / `44H` / `93H` / `94H` / `96H` (`ADR=02` Master, `ADR>=03` Slaves): 16 cell voltages (`mV`), 5 temperatures (`(raw-2731)/10 °C`; index `0` = BMS/PCB temp, `1..4` = cell probes), current (`int16 / 100 A`), pack voltage (`mV`), cycles, 24-bit remaining/total capacity (`mAh`), alarms & status flags (`0x0e80` charging, `0x0e00` idle, `0x0e60` discharging + heating), BMS SN, battery SN, firmware version.
+  - `/dyness/read/result/<dongleSn>` – JSON reply (`"result"` field) for `A00A...D00D` register queries.
+- **Topics (Cloud / Local → Battery):**
+  - `/dyness/ctrl/<dongleSn>` – binary hex control frames (`A00A <REG> 02 <LEN> <DATA> <CRC16-XMODEM> D00D`); register `0x010D` writes the 4 heating schedule slots (37 B payload: `0x04` + 4 × 9 B).
+  - `/dyness/read/<dongleSn>` – read-only register queries (`op=0x01`, e.g. `0x010D` returns 32 B `op=0x03` heating schedule, `0x010C` returns 13 B static config fields).
+  - `/dyness/dongle/set/<dongleSn>` – dongle JSON config (timezone/clock sync).
+  - `/dyness/ca/<dongleSn>` – Dyness cloud pushes an `EMQX-CA` X.509 certificate (blocked when `allowlist` or `offline` is active).
+
+## Services
+
+- `dyness_powerbrick_local.set_heating` – set `default`, `performance`, or `custom` heating schedule locally (`0x010D`).
+- `dyness_powerbrick_local.read_register` – send a safe read-only register query (default `010D`).
+- `dyness_powerbrick_local.test_acq_cycle` – experimental `/dyness/dongle/set/<sn>` `acqCycle` test (`top_level`, `top_level_int`, `config`, `config_int`).
 
 ## Development & Tests
 

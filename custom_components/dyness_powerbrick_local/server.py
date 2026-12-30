@@ -268,7 +268,11 @@ class DynessMqttProxyServer:
         )
 
     async def async_test_acq_cycle(
-        self, dongle_sn: str | None, acq_cycle_s: int
+        self,
+        dongle_sn: str | None,
+        acq_cycle_s: int,
+        *,
+        payload_format: str = "top_level",
     ) -> bool:
         """Send an experimental /dyness/dongle/set/<sn> acqCycle config."""
         target_sn = dongle_sn or next(iter(self._dongle_writers), None)
@@ -277,12 +281,21 @@ class DynessMqttProxyServer:
         if not (10 <= int(acq_cycle_s) <= 3600):
             raise ValueError("acq_cycle_s must be 10..3600")
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
-        payload = {
+        val_int = int(acq_cycle_s)
+        val_str = str(val_int)
+        payload: dict[str, Any] = {
             "version": "0.2",
             "dongleSn": target_sn,
             "timestamp": str(now_ms * 1_000_000),
-            "config": {"acqCycle": str(int(acq_cycle_s))},
         }
+        if payload_format == "config":
+            payload["config"] = {"acqCycle": val_str}
+        elif payload_format == "top_level_int":
+            payload["acqCycle"] = val_int
+        elif payload_format == "config_int":
+            payload["config"] = {"acqCycle": val_int}
+        else:
+            payload["acqCycle"] = val_str
         return await self.async_send_command(
             target_sn, f"/dyness/dongle/set/{target_sn}", payload
         )

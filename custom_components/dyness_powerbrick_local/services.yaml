@@ -99,6 +99,18 @@ test_acq_cycle:
           max: 3600
           step: 10
           unit_of_measurement: s
+    payload_format:
+      name: Payload format
+      description: Experimental placement/type of acqCycle inside /dyness/dongle/set/<sn>.
+      required: false
+      default: top_level
+      selector:
+        select:
+          options:
+            - top_level
+            - top_level_int
+            - config
+            - config_int
     dongle_sn:
       name: Dongle serial number
       description: Optional target dongle SN (defaults to the first connected dongle).

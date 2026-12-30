@@ -83,6 +83,9 @@ TEST_ACQ_CYCLE_SCHEMA = vol.Schema(
         vol.Required("acq_cycle_s"): vol.All(
             vol.Coerce(int), vol.Range(min=10, max=3600)
         ),
+        vol.Optional("payload_format", default="top_level"): vol.In(
+            ("top_level", "top_level_int", "config", "config_int")
+        ),
         vol.Optional("dongle_sn"): cv.string,
     }
 )
@@ -232,7 +235,9 @@ def _register_services(hass: HomeAssistant) -> None:
         server = _find_target_server(hass, dongle_sn)
         try:
             ok = await server.async_test_acq_cycle(
-                dongle_sn, int(call.data["acq_cycle_s"])
+                dongle_sn,
+                int(call.data["acq_cycle_s"]),
+                payload_format=str(call.data["payload_format"]),
             )
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
