@@ -1,0 +1,108 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dyness PowerBrick Local",
+        "description": "Startet einen lokalen Klartext-MQTT-3.1.1-Tee-/Filter-Server für Dyness-BL602-Dongles (DAG-ZH-LV-3.3). Port 1885 nutzen, falls Mosquitto bereits 1883/1884 belegt, und Port 1883 per Router-DNAT umleiten.",
+        "data": {
+          "listen_host": "Listen-Host",
+          "listen_port": "Listen-Port",
+          "proxy_mode": "Proxy-Modus",
+          "cloud_filter_mode": "Filtermodus Cloud -> Batterie",
+          "cloud_allow_topic_prefixes": "Erlaubte Cloud-Topic-Präfixe (kommagetrennt)",
+          "upstream_hosts": "Upstream-Cloud-IPs/-Hosts (kommagetrennt)",
+          "upstream_port": "Upstream-Cloud-Port",
+          "strict_checksum": "Frames bei ASCII-Checksummen-Abweichung verwerfen",
+          "nominal_pack_voltage": "Nennspannung Pack (V)"
+        }
+      }
+    },
+    "error": {
+      "port_in_use": "Der gewählte Listen-Port ist bereits belegt. Nutze 1885, falls Mosquitto 1883/1884 belegt."
+    },
+    "abort": {
+      "already_configured": "Ein Proxy auf diesem Port ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dyness PowerBrick Local – Optionen",
+        "data": {
+          "proxy_mode": "Proxy-Modus",
+          "cloud_filter_mode": "Filtermodus Cloud -> Batterie",
+          "cloud_allow_topic_prefixes": "Erlaubte Cloud-Topic-Präfixe (kommagetrennt)",
+          "upstream_hosts": "Upstream-Cloud-IPs/-Hosts (kommagetrennt)",
+          "upstream_port": "Upstream-Cloud-Port",
+          "strict_checksum": "Frames bei ASCII-Checksummen-Abweichung verwerfen",
+          "nominal_pack_voltage": "Nennspannung Pack (V)"
+        }
+      }
+    }
+  },
+  "selector": {
+    "proxy_mode": {
+      "options": {
+        "tee": "Tee (an Dyness-Cloud weiterleiten + lokal auslesen)",
+        "offline": "Offline (100 % lokal, keine Cloud-Verbindung)"
+      }
+    },
+    "cloud_filter_mode": {
+      "options": {
+        "log": "Nur loggen (alle Cloud-Pakete durchlassen und protokollieren)",
+        "allowlist": "Allowlist (Cloud-PUBLISH-Befehle & OTA blockieren)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "soc_pct": { "name": "Ladestand" },
+      "power_w": { "name": "Leistung" },
+      "current_a": { "name": "Strom" },
+      "voltage_v": { "name": "Pack-Spannung" },
+      "battery_status": { "name": "Batteriestatus" },
+      "cycles": { "name": "Ladezyklen" },
+      "remaining_ah": { "name": "Restkapazität" },
+      "total_ah": { "name": "Gesamtkapazität" },
+      "remaining_kwh": { "name": "Verbleibende Energie" },
+      "usable_kwh": { "name": "Nutzbare Kapazität" },
+      "cell_min_v": { "name": "Zellspannung Min" },
+      "cell_max_v": { "name": "Zellspannung Max" },
+      "cell_diff_mv": { "name": "Zellspannungsdifferenz" },
+      "temp_bms_pcb_c": { "name": "BMS/PCB-Temperatur" },
+      "temp_cell_min_c": { "name": "Zelltemperatur Min" },
+      "temp_cell_max_c": { "name": "Zelltemperatur Max" },
+      "alarm_status": { "name": "Alarmstatus" },
+      "firmware_version": { "name": "Firmware-Version" },
+      "module_sn": { "name": "BMS-Seriennummer" },
+      "role": { "name": "Rolle" },
+      "system_soc_pct": { "name": "System SoC" },
+      "system_soh_pct": { "name": "System SoH" },
+      "system_voltage_v": { "name": "Systemspannung" },
+      "system_current_a": { "name": "Systemstrom" },
+      "system_power_w": { "name": "Systemleistung" },
+      "module_count": { "name": "Anzahl Module" },
+      "system_cell_max_v": { "name": "System Zelle Max" },
+      "system_cell_min_v": { "name": "System Zelle Min" },
+      "system_temp_cell_max_c": { "name": "System Zelltemperatur Max" },
+      "system_temp_cell_min_c": { "name": "System Zelltemperatur Min" },
+      "system_temp_cell_avg_c": { "name": "System Zelltemperatur Mittel" },
+      "system_temp_bms_max_c": { "name": "System BMS-Temperatur Max" },
+      "system_temp_bms_min_c": { "name": "System BMS-Temperatur Min" },
+      "charge_voltage_limit_v": { "name": "Ladespannungslimit" },
+      "discharge_voltage_limit_v": { "name": "Entladespannungslimit" },
+      "charge_current_limit_a": { "name": "Max. Ladestrom" },
+      "discharge_current_limit_a": { "name": "Max. Entladestrom" },
+      "acq_cycle_s": { "name": "Abfragezyklus" },
+      "wifi_strength": { "name": "WLAN-Signalstärke" },
+      "wifi_ip": { "name": "WLAN-IP-Adresse" },
+      "wifi_ssid": { "name": "WLAN-SSID" },
+      "connected_clients": { "name": "Verbundene Clients" },
+      "packets_received": { "name": "Empfangene Pakete" },
+      "blocked_cloud_packets": { "name": "Geblockte Cloud-Pakete" },
+      "last_packet_time": { "name": "Letztes Paket" },
+      "last_cloud_tx": { "name": "Letztes Cloud-TX-Topic" },
+      "last_blocked_cloud_tx": { "name": "Letztes geblocktes Cloud-TX-Topic" }
+    }
+  }
+}

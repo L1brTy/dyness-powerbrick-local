@@ -1,0 +1,108 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dyness PowerBrick Local",
+        "description": "Starts a local plaintext MQTT 3.1.1 tee/filter server for Dyness BL602 dongles (DAG-ZH-LV-3.3). Use port 1885 if Mosquitto occupies 1883/1884 and redirect port 1883 via router DNAT.",
+        "data": {
+          "listen_host": "Listen host",
+          "listen_port": "Listen port",
+          "proxy_mode": "Proxy mode",
+          "cloud_filter_mode": "Cloud -> Battery filter mode",
+          "cloud_allow_topic_prefixes": "Allowed cloud topic prefixes (comma-separated)",
+          "upstream_hosts": "Upstream cloud IPs/hosts (comma-separated)",
+          "upstream_port": "Upstream cloud port",
+          "strict_checksum": "Drop frames on ASCII checksum mismatch",
+          "nominal_pack_voltage": "Nominal pack voltage (V)"
+        }
+      }
+    },
+    "error": {
+      "port_in_use": "The selected listen port is already in use. Try 1885 if Mosquitto uses 1883/1884."
+    },
+    "abort": {
+      "already_configured": "A proxy on this port is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Dyness PowerBrick Local options",
+        "data": {
+          "proxy_mode": "Proxy mode",
+          "cloud_filter_mode": "Cloud -> Battery filter mode",
+          "cloud_allow_topic_prefixes": "Allowed cloud topic prefixes (comma-separated)",
+          "upstream_hosts": "Upstream cloud IPs/hosts (comma-separated)",
+          "upstream_port": "Upstream cloud port",
+          "strict_checksum": "Drop frames on ASCII checksum mismatch",
+          "nominal_pack_voltage": "Nominal pack voltage (V)"
+        }
+      }
+    }
+  },
+  "selector": {
+    "proxy_mode": {
+      "options": {
+        "tee": "Tee (relay to Dyness cloud + read locally)",
+        "offline": "Offline (100% local, no cloud connection)"
+      }
+    },
+    "cloud_filter_mode": {
+      "options": {
+        "log": "Log only (pass all cloud packets and log them)",
+        "allowlist": "Allowlist (block cloud PUBLISH commands & OTA)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "soc_pct": { "name": "State of charge" },
+      "power_w": { "name": "Power" },
+      "current_a": { "name": "Current" },
+      "voltage_v": { "name": "Pack voltage" },
+      "battery_status": { "name": "Battery status" },
+      "cycles": { "name": "Cycle count" },
+      "remaining_ah": { "name": "Remaining capacity" },
+      "total_ah": { "name": "Total capacity" },
+      "remaining_kwh": { "name": "Remaining energy" },
+      "usable_kwh": { "name": "Usable energy" },
+      "cell_min_v": { "name": "Cell voltage min" },
+      "cell_max_v": { "name": "Cell voltage max" },
+      "cell_diff_mv": { "name": "Cell voltage spread" },
+      "temp_bms_pcb_c": { "name": "BMS/PCB temperature" },
+      "temp_cell_min_c": { "name": "Cell temperature min" },
+      "temp_cell_max_c": { "name": "Cell temperature max" },
+      "alarm_status": { "name": "Alarm status" },
+      "firmware_version": { "name": "Firmware version" },
+      "module_sn": { "name": "BMS serial number" },
+      "role": { "name": "Role" },
+      "system_soc_pct": { "name": "System SoC" },
+      "system_soh_pct": { "name": "System SoH" },
+      "system_voltage_v": { "name": "System voltage" },
+      "system_current_a": { "name": "System current" },
+      "system_power_w": { "name": "System power" },
+      "module_count": { "name": "Module count" },
+      "system_cell_max_v": { "name": "System cell voltage max" },
+      "system_cell_min_v": { "name": "System cell voltage min" },
+      "system_temp_cell_max_c": { "name": "System cell temperature max" },
+      "system_temp_cell_min_c": { "name": "System cell temperature min" },
+      "system_temp_cell_avg_c": { "name": "System cell temperature average" },
+      "system_temp_bms_max_c": { "name": "System BMS temperature max" },
+      "system_temp_bms_min_c": { "name": "System BMS temperature min" },
+      "charge_voltage_limit_v": { "name": "Charge voltage limit" },
+      "discharge_voltage_limit_v": { "name": "Discharge voltage limit" },
+      "charge_current_limit_a": { "name": "Charge current limit" },
+      "discharge_current_limit_a": { "name": "Discharge current limit" },
+      "acq_cycle_s": { "name": "Acquisition cycle" },
+      "wifi_strength": { "name": "WiFi signal strength" },
+      "wifi_ip": { "name": "WiFi IP address" },
+      "wifi_ssid": { "name": "WiFi SSID" },
+      "connected_clients": { "name": "Connected clients" },
+      "packets_received": { "name": "Packets received" },
+      "blocked_cloud_packets": { "name": "Blocked cloud packets" },
+      "last_packet_time": { "name": "Last packet" },
+      "last_cloud_tx": { "name": "Last cloud TX topic" },
+      "last_blocked_cloud_tx": { "name": "Last blocked cloud TX topic" }
+    }
+  }
+}
