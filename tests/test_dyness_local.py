@@ -507,11 +507,24 @@ class TestProxyServer(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(topic_r, "/dyness/read/TESTDONGLE04")
             self.assertEqual(json.loads(body_r.decode("utf-8"))["reads"], "A00A010C010000915ED00D")
 
-            # Simulate dongle reply stored in last_battery_reply
+            # Simulate op=0x03 read reply (32-byte payload, no slot count/index)
+            reply_payload = bytearray()
+            reply_payload.extend([0xAA, 0x7F, 8, 30, 12, 0, 12, 18])
+            for _ in range(3):
+                reply_payload.extend([0x55, 0x7F, 0, 0, 0, 0, 10, 15])
+            reply_body = b"\xA0\x0A\x01\x0D\x03\x00\x20" + bytes(reply_payload)
+            reply_crc = heating_mod.crc16_xmodem(reply_body).to_bytes(2, "big")
+            reply_hex = (reply_body + reply_crc + b"\xD0\x0D").hex().upper()
             w.write(
                 mqtt_codec.encode_publish(
-                    "/dyness/read/TESTDONGLE04/resp",
-                    json.dumps({"dongleSn": "TESTDONGLE04", "result": "ok"}),
+                    "/dyness/read/result/TESTDONGLE04",
+                    json.dumps(
+                        {
+                            "dongleSn": "TESTDONGLE04",
+                            "reads": "A00A010D010000E7EAD00D",
+                            "result": reply_hex,
+                        }
+                    ),
                 )
             )
             await w.drain()
@@ -521,7 +534,13 @@ class TestProxyServer(unittest.IsolatedAsyncioTestCase):
         finally:
             await proxy.async_stop()
 
-        self.assertEqual(proxy.proxy_state["last_battery_reply"], "/dyness/read/TESTDONGLE04/resp")
+        self.assertEqual(proxy.proxy_state["last_battery_reply"], "/dyness/read/result/TESTDONGLE04")
+        dongle_custom = [
+            st for k, key, st in events if k == "dongle" and key == "TESTDONGLE04" and st.get("heating_start_time") == "08:30"
+        ]
+        self.assertTrue(dongle_custom)
+        self.assertEqual(dongle_custom[-1]["heating_end_time"], "12:00")
+        self.assertEqual(dongle_custom[-1]["heating_mode"], "custom")
 
 
 class TestHeatingCodec(unittest.TestCase):

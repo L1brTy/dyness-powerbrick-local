@@ -173,7 +173,7 @@ class DynessMqttProxyServer:
         self, topic: str, payload: dict[str, Any]
     ) -> None:
         dongle_sn = str(payload.get("dongleSn") or topic.rsplit("/", 1)[-1])
-        for field_name in ("writes", "reads", "data"):
+        for field_name in ("result", "writes", "reads", "data"):
             raw_hex = payload.get(field_name)
             if isinstance(raw_hex, str) and raw_hex.upper().startswith("A00A010D"):
                 decoded = decode_heating_frame(raw_hex)

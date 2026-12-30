@@ -237,25 +237,42 @@ def decode_heating_frame(hex_str: str) -> dict[str, Any] | None:
     if crc_given != crc_calc:
         return None
 
+    op = raw[4]
     payload_len = int.from_bytes(raw[5:7], "big")
     payload = raw[7 : 7 + payload_len]
-    if len(payload) < 1 + 4 * 9 or payload[0] != 4:
-        return None
 
     slots: list[dict[str, Any]] = []
-    for i in range(4):
-        chunk = payload[1 + i * 9 : 1 + (i + 1) * 9]
-        slots.append(
-            {
-                "index": chunk[0],
-                "enabled": chunk[1] == SLOT_ENABLED,
-                "weekdays_mask": chunk[2],
-                "start_time": f"{chunk[3]:02d}:{chunk[4]:02d}",
-                "end_time": f"{chunk[5]:02d}:{chunk[6]:02d}",
-                "temp_on_c": chunk[7],
-                "temp_off_c": chunk[8],
-            }
-        )
+    if op == OP_WRITE and len(payload) >= 1 + 4 * 9 and payload[0] == 4:
+        for i in range(4):
+            chunk = payload[1 + i * 9 : 1 + (i + 1) * 9]
+            slots.append(
+                {
+                    "index": chunk[0],
+                    "enabled": chunk[1] == SLOT_ENABLED,
+                    "weekdays_mask": chunk[2],
+                    "start_time": f"{chunk[3]:02d}:{chunk[4]:02d}",
+                    "end_time": f"{chunk[5]:02d}:{chunk[6]:02d}",
+                    "temp_on_c": chunk[7],
+                    "temp_off_c": chunk[8],
+                }
+            )
+    elif op == 0x03 and len(payload) >= 4 * 8:
+        # Read-reply frames omit the slot-count byte and per-slot index bytes.
+        for i in range(4):
+            chunk = payload[i * 8 : (i + 1) * 8]
+            slots.append(
+                {
+                    "index": i,
+                    "enabled": chunk[0] == SLOT_ENABLED,
+                    "weekdays_mask": chunk[1],
+                    "start_time": f"{chunk[2]:02d}:{chunk[3]:02d}",
+                    "end_time": f"{chunk[4]:02d}:{chunk[5]:02d}",
+                    "temp_on_c": chunk[6],
+                    "temp_off_c": chunk[7],
+                }
+            )
+    else:
+        return None
 
     enabled_slots = [s for s in slots if s["enabled"]]
     if not enabled_slots:
