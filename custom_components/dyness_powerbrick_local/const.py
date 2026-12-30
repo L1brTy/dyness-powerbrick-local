@@ -42,3 +42,7 @@ KIND_BATTERY = "battery"
 KIND_SYSTEM = "system"
 KIND_DONGLE = "dongle"
 KIND_PROXY = "proxy"
+
+SERVICE_SET_HEATING = "set_heating"
+SERVICE_READ_REGISTER = "read_register"
+SERVICE_TEST_ACQ_CYCLE = "test_acq_cycle"

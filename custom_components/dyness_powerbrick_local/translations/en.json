@@ -73,9 +73,34 @@
       "temp_cell_min_c": { "name": "Cell temperature min" },
       "temp_cell_max_c": { "name": "Cell temperature max" },
       "alarm_status": { "name": "Alarm status" },
+      "status_flags_hex": { "name": "BMS status flags" },
       "firmware_version": { "name": "Firmware version" },
       "module_sn": { "name": "BMS serial number" },
       "role": { "name": "Role" },
+      "cell_01_v": { "name": "Cell 01" },
+      "cell_02_v": { "name": "Cell 02" },
+      "cell_03_v": { "name": "Cell 03" },
+      "cell_04_v": { "name": "Cell 04" },
+      "cell_05_v": { "name": "Cell 05" },
+      "cell_06_v": { "name": "Cell 06" },
+      "cell_07_v": { "name": "Cell 07" },
+      "cell_08_v": { "name": "Cell 08" },
+      "cell_09_v": { "name": "Cell 09" },
+      "cell_10_v": { "name": "Cell 10" },
+      "cell_11_v": { "name": "Cell 11" },
+      "cell_12_v": { "name": "Cell 12" },
+      "cell_13_v": { "name": "Cell 13" },
+      "cell_14_v": { "name": "Cell 14" },
+      "cell_15_v": { "name": "Cell 15" },
+      "cell_16_v": { "name": "Cell 16" },
+      "temp_cell_1_c": { "name": "Cell temperature 1" },
+      "temp_cell_2_c": { "name": "Cell temperature 2" },
+      "temp_cell_3_c": { "name": "Cell temperature 3" },
+      "temp_cell_4_c": { "name": "Cell temperature 4" },
+      "temp_cell_5_c": { "name": "Cell temperature 5" },
+      "temp_cell_6_c": { "name": "Cell temperature 6" },
+      "temp_cell_7_c": { "name": "Cell temperature 7" },
+      "temp_cell_8_c": { "name": "Cell temperature 8" },
       "system_soc_pct": { "name": "System SoC" },
       "system_soh_pct": { "name": "System SoH" },
       "system_voltage_v": { "name": "System voltage" },
@@ -102,7 +127,25 @@
       "blocked_cloud_packets": { "name": "Blocked cloud packets" },
       "last_packet_time": { "name": "Last packet" },
       "last_cloud_tx": { "name": "Last cloud TX topic" },
-      "last_blocked_cloud_tx": { "name": "Last blocked cloud TX topic" }
+      "last_blocked_cloud_tx": { "name": "Last blocked cloud TX topic" },
+      "last_battery_reply": { "name": "Last battery reply topic" }
+    },
+    "binary_sensor": {
+      "heating_active": { "name": "Heating active" }
+    },
+    "select": {
+      "heating_mode": {
+        "name": "Heating mode",
+        "state": {
+          "default": "Default",
+          "performance": "Performance",
+          "custom": "Custom"
+        }
+      }
+    },
+    "button": {
+      "read_heating_config": { "name": "Read heating config (0x010D)" },
+      "read_status_010c": { "name": "Test read register (0x010C)" }
     }
   }
 }

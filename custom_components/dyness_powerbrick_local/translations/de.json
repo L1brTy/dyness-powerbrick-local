@@ -73,9 +73,34 @@
       "temp_cell_min_c": { "name": "Zelltemperatur Min" },
       "temp_cell_max_c": { "name": "Zelltemperatur Max" },
       "alarm_status": { "name": "Alarmstatus" },
+      "status_flags_hex": { "name": "BMS-Statusflags" },
       "firmware_version": { "name": "Firmware-Version" },
       "module_sn": { "name": "BMS-Seriennummer" },
       "role": { "name": "Rolle" },
+      "cell_01_v": { "name": "Zelle 01" },
+      "cell_02_v": { "name": "Zelle 02" },
+      "cell_03_v": { "name": "Zelle 03" },
+      "cell_04_v": { "name": "Zelle 04" },
+      "cell_05_v": { "name": "Zelle 05" },
+      "cell_06_v": { "name": "Zelle 06" },
+      "cell_07_v": { "name": "Zelle 07" },
+      "cell_08_v": { "name": "Zelle 08" },
+      "cell_09_v": { "name": "Zelle 09" },
+      "cell_10_v": { "name": "Zelle 10" },
+      "cell_11_v": { "name": "Zelle 11" },
+      "cell_12_v": { "name": "Zelle 12" },
+      "cell_13_v": { "name": "Zelle 13" },
+      "cell_14_v": { "name": "Zelle 14" },
+      "cell_15_v": { "name": "Zelle 15" },
+      "cell_16_v": { "name": "Zelle 16" },
+      "temp_cell_1_c": { "name": "Zelltemperatur 1" },
+      "temp_cell_2_c": { "name": "Zelltemperatur 2" },
+      "temp_cell_3_c": { "name": "Zelltemperatur 3" },
+      "temp_cell_4_c": { "name": "Zelltemperatur 4" },
+      "temp_cell_5_c": { "name": "Zelltemperatur 5" },
+      "temp_cell_6_c": { "name": "Zelltemperatur 6" },
+      "temp_cell_7_c": { "name": "Zelltemperatur 7" },
+      "temp_cell_8_c": { "name": "Zelltemperatur 8" },
       "system_soc_pct": { "name": "System SoC" },
       "system_soh_pct": { "name": "System SoH" },
       "system_voltage_v": { "name": "Systemspannung" },
@@ -102,7 +127,25 @@
       "blocked_cloud_packets": { "name": "Geblockte Cloud-Pakete" },
       "last_packet_time": { "name": "Letztes Paket" },
       "last_cloud_tx": { "name": "Letztes Cloud-TX-Topic" },
-      "last_blocked_cloud_tx": { "name": "Letztes geblocktes Cloud-TX-Topic" }
+      "last_blocked_cloud_tx": { "name": "Letztes geblocktes Cloud-TX-Topic" },
+      "last_battery_reply": { "name": "Letzte Akku-Antwort (Topic)" }
+    },
+    "binary_sensor": {
+      "heating_active": { "name": "Heizung aktiv" }
+    },
+    "select": {
+      "heating_mode": {
+        "name": "Heizungsmodus",
+        "state": {
+          "default": "Standard",
+          "performance": "Performance",
+          "custom": "Benutzerdefiniert"
+        }
+      }
+    },
+    "button": {
+      "read_heating_config": { "name": "Heizungskonfig lesen (0x010D)" },
+      "read_status_010c": { "name": "Test-Abfrage Register (0x010C)" }
     }
   }
 }

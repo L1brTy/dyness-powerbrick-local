@@ -184,10 +184,21 @@ def decode_44h(info: bytes) -> dict[str, Any]:
     temp_alarms = any(b != 0 for b in status_bytes[1 : 1 + temp_count])
     other_alarms = status_bytes[1 + temp_count :]
     has_alarm = cell_alarms or temp_alarms or any(b != 0 for b in other_alarms[:3])
-    return {
+    out: dict[str, Any] = {
         "alarm_status": "Alarm" if has_alarm else "OK",
         "alarm_raw": info[3:].hex(),
     }
+    if len(other_alarms) >= 6:
+        flags_word = int.from_bytes(other_alarms[4:6], "big")
+        status_byte = other_alarms[5]
+        # Observed on DAG-ZH-LV-3.3: 0x0e80 (charging, heater off),
+        # 0x0e00 (idle/low charge, heater off), 0x0e60 (discharging + heater on).
+        out["status_flags_hex"] = f"0x{flags_word:04x}"
+        out["status_bit_charge"] = bool(status_byte & 0x80)
+        out["status_bit_discharge"] = bool(status_byte & 0x40)
+        out["status_bit_heating"] = bool(status_byte & 0x20)
+        out["heating_active"] = bool(status_byte & 0x20)
+    return out
 
 
 def decode_ascii_sn(info: bytes) -> str:

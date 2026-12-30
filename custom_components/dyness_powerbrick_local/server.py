@@ -20,6 +20,14 @@ from .const import (
     UPSTREAM_CONNECT_TIMEOUT,
 )
 from .decoder import DynessDecoder, decode_dongle_payload
+from .heating import (
+    ALL_DAYS_MASK,
+    REG_HEATING,
+    build_heating_preset_slots,
+    build_heating_write_frame,
+    build_read_frame,
+    decode_heating_frame,
+)
 from .mqtt_codec import (
     ALWAYS_ALLOWED_CLOUD_TYPES,
     MQTT_CONNACK,
@@ -37,6 +45,7 @@ from .mqtt_codec import (
     MQTT_UNSUBACK,
     MQTT_UNSUBSCRIBE,
     PKT_NAMES,
+    encode_publish,
     encode_remaining_length,
     parse_publish,
     parse_subscribe,
@@ -77,6 +86,7 @@ class DynessMqttProxyServer:
         self._server: asyncio.AbstractServer | None = None
         self._client_tasks: set[asyncio.Task[None]] = set()
         self._dongle_state: dict[str, dict[str, Any]] = {}
+        self._dongle_writers: dict[str, asyncio.StreamWriter] = {}
         self._proxy_key = f"port_{config.listen_port}"
         self.proxy_state: dict[str, Any] = {
             "connected_clients": 0,
@@ -87,6 +97,8 @@ class DynessMqttProxyServer:
             "last_cloud_tx_payload": None,
             "last_blocked_cloud_tx": None,
             "last_blocked_cloud_tx_payload": None,
+            "last_battery_reply": None,
+            "last_battery_reply_payload": None,
             "proxy_mode": config.proxy_mode,
             "cloud_filter_mode": config.cloud_filter_mode,
             "listen_port": config.listen_port,
@@ -140,8 +152,140 @@ class DynessMqttProxyServer:
         if self._client_tasks:
             await asyncio.gather(*self._client_tasks, return_exceptions=True)
         self._client_tasks.clear()
+        self._dongle_writers.clear()
         self.proxy_state["connected_clients"] = 0
         self._emit_proxy_state()
+
+    def connected_dongle_sns(self) -> list[str]:
+        """Return currently connected dongle serial numbers."""
+        return list(self._dongle_writers.keys())
+
+    def _merge_dongle_state(self, dongle_sn: str, patch: dict[str, Any]) -> None:
+        merged = self._dongle_state.get(dongle_sn, {}).copy()
+        merged.setdefault("dongle_sn", dongle_sn)
+        for key, value in patch.items():
+            if value is not None:
+                merged[key] = value
+        self._dongle_state[dongle_sn] = merged
+        self._on_state(KIND_DONGLE, dongle_sn, dict(merged))
+
+    def _maybe_update_heating_from_payload(
+        self, topic: str, payload: dict[str, Any]
+    ) -> None:
+        dongle_sn = str(payload.get("dongleSn") or topic.rsplit("/", 1)[-1])
+        for field_name in ("writes", "reads", "data"):
+            raw_hex = payload.get(field_name)
+            if isinstance(raw_hex, str) and raw_hex.upper().startswith("A00A010D"):
+                decoded = decode_heating_frame(raw_hex)
+                if decoded is not None:
+                    self._merge_dongle_state(dongle_sn, decoded)
+                    return
+
+    async def async_send_command(
+        self, dongle_sn: str | None, topic: str, payload: dict[str, Any]
+    ) -> bool:
+        """Inject a local MQTT PUBLISH command directly to a connected dongle."""
+        target_sn = dongle_sn
+        if not target_sn:
+            if not self._dongle_writers:
+                return False
+            target_sn = next(iter(self._dongle_writers))
+        writer = self._dongle_writers.get(target_sn)
+        if writer is None or writer.is_closing():
+            return False
+        raw = encode_publish(
+            topic,
+            json.dumps(payload, separators=(",", ":")),
+            qos=0,
+        )
+        writer.write(raw)
+        await writer.drain()
+        _LOGGER.info(
+            "LOCAL_TX topic=%s payload=%s",
+            topic,
+            json.dumps(payload, separators=(",", ":"))[:300],
+        )
+        return True
+
+    async def async_set_heating(
+        self,
+        dongle_sn: str | None,
+        mode: str,
+        *,
+        start_time: str = "00:00",
+        end_time: str = "23:59",
+        temp_on_c: int = 10,
+        temp_off_c: int = 15,
+        weekdays_mask: int = ALL_DAYS_MASK,
+    ) -> bool:
+        """Build and send a validated heating mode/schedule frame (0x010D)."""
+        target_sn = dongle_sn or next(iter(self._dongle_writers), None)
+        if not target_sn:
+            return False
+        slots = build_heating_preset_slots(
+            mode,
+            start_time=start_time,
+            end_time=end_time,
+            temp_on_c=temp_on_c,
+            temp_off_c=temp_off_c,
+            weekdays_mask=weekdays_mask,
+        )
+        frame_hex = build_heating_write_frame(slots)
+        payload = {
+            "version": None,
+            "dongleSn": target_sn,
+            "timestamp": str(int(datetime.now(UTC).timestamp() * 1_000_000_000)),
+            "deviceSn": None,
+            "writes": frame_hex,
+            "result": None,
+        }
+        ok = await self.async_send_command(
+            target_sn, f"/dyness/ctrl/{target_sn}", payload
+        )
+        if ok:
+            decoded = decode_heating_frame(frame_hex)
+            if decoded is not None:
+                self._merge_dongle_state(target_sn, decoded)
+        return ok
+
+    async def async_read_register(
+        self, dongle_sn: str | None, register: int = REG_HEATING
+    ) -> bool:
+        """Send a read-only /dyness/read/<dongleSn> command."""
+        target_sn = dongle_sn or next(iter(self._dongle_writers), None)
+        if not target_sn:
+            return False
+        payload = {
+            "version": None,
+            "dongleSn": target_sn,
+            "timestamp": str(int(datetime.now(UTC).timestamp() * 1_000_000_000)),
+            "deviceSn": None,
+            "reads": build_read_frame(register),
+            "result": None,
+        }
+        return await self.async_send_command(
+            target_sn, f"/dyness/read/{target_sn}", payload
+        )
+
+    async def async_test_acq_cycle(
+        self, dongle_sn: str | None, acq_cycle_s: int
+    ) -> bool:
+        """Send an experimental /dyness/dongle/set/<sn> acqCycle config."""
+        target_sn = dongle_sn or next(iter(self._dongle_writers), None)
+        if not target_sn:
+            return False
+        if not (10 <= int(acq_cycle_s) <= 3600):
+            raise ValueError("acq_cycle_s must be 10..3600")
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        payload = {
+            "version": "0.2",
+            "dongleSn": target_sn,
+            "timestamp": str(now_ms * 1_000_000),
+            "config": {"acqCycle": str(int(acq_cycle_s))},
+        }
+        return await self.async_send_command(
+            target_sn, f"/dyness/dongle/set/{target_sn}", payload
+        )
 
     async def _connect_upstream(
         self,
@@ -166,7 +310,12 @@ class DynessMqttProxyServer:
                 )
         return None
 
-    def _handle_battery_publish(self, topic: str, payload_bytes: bytes) -> None:
+    def _handle_battery_publish(
+        self,
+        topic: str,
+        payload_bytes: bytes,
+        cli_writer: asyncio.StreamWriter,
+    ) -> str | None:
         self.proxy_state["packets_received"] += 1
         self.proxy_state["last_packet_time"] = datetime.now(UTC)
 
@@ -182,44 +331,51 @@ class DynessMqttProxyServer:
                 err,
             )
             self._emit_proxy_state()
-            return
+            return None
 
         if not isinstance(payload, dict):
             self._emit_proxy_state()
-            return
+            return None
+
+        dongle_sn_raw = payload.get("dongleSn")
+        dongle_sn = str(dongle_sn_raw) if dongle_sn_raw else None
+        if dongle_sn:
+            self._dongle_writers[dongle_sn] = cli_writer
 
         if topic.startswith("/dyness/keepalive/"):
-            _LOGGER.debug("Keepalive from %s", payload.get("dongleSn"))
+            _LOGGER.debug("Keepalive from %s", dongle_sn)
             self._emit_proxy_state()
-            return
+            return dongle_sn
 
         topic_parts = topic.strip("/").split("/")
         if len(topic_parts) == 3 and topic_parts[:2] == ["dyness", "dongle"]:
-            dongle_sn, flat = decode_dongle_payload(topic, payload)
-            merged = self._dongle_state.get(dongle_sn, {}).copy()
-            for key, value in flat.items():
-                if value is not None:
-                    merged[key] = value
-            self._dongle_state[dongle_sn] = merged
+            parsed_sn, flat = decode_dongle_payload(topic, payload)
+            self._dongle_writers[parsed_sn] = cli_writer
+            self._merge_dongle_state(parsed_sn, flat)
+            merged = self._dongle_state[parsed_sn]
             _LOGGER.debug(
                 "Dongle %s model=%s fw=%s acqCycle=%s",
-                dongle_sn,
+                parsed_sn,
                 merged.get("model"),
                 merged.get("firmware_version"),
                 merged.get("acq_cycle_s"),
             )
-            self._on_state(KIND_DONGLE, dongle_sn, dict(merged))
             self._emit_proxy_state()
-            return
+            return parsed_sn
 
         if topic.startswith("/dyness/data/"):
             for kind, key, state in self.decoder.decode_data_message(topic, payload):
                 self._on_state(kind, key, state)
             self._emit_proxy_state()
-            return
+            return dongle_sn
 
-        _LOGGER.info("Battery -> Cloud topic=%s (%d B)", topic, len(payload_bytes))
+        preview = text[:500]
+        self.proxy_state["last_battery_reply"] = topic
+        self.proxy_state["last_battery_reply_payload"] = preview
+        self._maybe_update_heating_from_payload(topic, payload)
+        _LOGGER.info("Battery -> Cloud reply topic=%s payload=%s", topic, preview)
         self._emit_proxy_state()
+        return dongle_sn
 
     async def _handle_client_wrapper(
         self, cli_reader: asyncio.StreamReader, cli_writer: asyncio.StreamWriter
@@ -237,6 +393,7 @@ class DynessMqttProxyServer:
         self, cli_reader: asyncio.StreamReader, cli_writer: asyncio.StreamWriter
     ) -> None:
         peer = cli_writer.get_extra_info("peername")
+        session_dongles: set[str] = set()
         self.proxy_state["connected_clients"] += 1
         self._emit_proxy_state()
         _LOGGER.info("Dyness client connected from %s", peer)
@@ -303,7 +460,11 @@ class DynessMqttProxyServer:
                 if pkt_type == MQTT_PUBLISH:
                     try:
                         topic, _, _, payload = parse_publish(flags, body)
-                        self._handle_battery_publish(topic, payload)
+                        seen_sn = self._handle_battery_publish(
+                            topic, payload, cli_writer
+                        )
+                        if seen_sn:
+                            session_dongles.add(seen_sn)
                     except Exception as err:
                         _LOGGER.warning("Failed to parse battery PUBLISH: %s", err)
                 elif pkt_type == MQTT_SUBSCRIBE:
@@ -368,6 +529,15 @@ class DynessMqttProxyServer:
                             topic,
                             payload_preview,
                         )
+                        if topic and topic.startswith("/dyness/ctrl/"):
+                            try:
+                                parsed_tx = json.loads(payload_preview, strict=False)
+                                if isinstance(parsed_tx, dict):
+                                    self._maybe_update_heating_from_payload(
+                                        topic, parsed_tx
+                                    )
+                            except json.JSONDecodeError:
+                                pass
                     else:
                         self.proxy_state["blocked_cloud_packets"] += 1
                         self.proxy_state["last_blocked_cloud_tx"] = topic or "unknown"
@@ -415,6 +585,9 @@ class DynessMqttProxyServer:
         except Exception as err:
             _LOGGER.warning("Dyness session %s ended: %s", peer, err)
         finally:
+            for sn in session_dongles:
+                if self._dongle_writers.get(sn) is cli_writer:
+                    self._dongle_writers.pop(sn, None)
             for writer in (cli_writer, up_writer):
                 if writer is not None:
                     writer.close()

@@ -6,10 +6,13 @@ from dataclasses import dataclass, field
 import logging
 from typing import Any
 
+import voluptuous as vol
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
@@ -32,14 +35,57 @@ from .const import (
     DEFAULT_UPSTREAM_HOSTS,
     DEFAULT_UPSTREAM_PORT,
     DOMAIN,
+    SERVICE_READ_REGISTER,
+    SERVICE_SET_HEATING,
+    SERVICE_TEST_ACQ_CYCLE,
     SIGNAL_NEW_DEVICE,
     SIGNAL_STATE_UPDATE,
 )
+from .heating import ALL_DAYS_MASK, HEATING_MODES
 from .server import DynessMqttProxyServer, ProxyConfig
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.SELECT,
+    Platform.BUTTON,
+]
+
+SET_HEATING_SCHEMA = vol.Schema(
+    {
+        vol.Required("mode"): vol.In(HEATING_MODES),
+        vol.Optional("start_time", default="00:00"): cv.string,
+        vol.Optional("end_time", default="23:59"): cv.string,
+        vol.Optional("temp_on_c", default=10): vol.All(
+            vol.Coerce(int), vol.Range(min=10, max=20)
+        ),
+        vol.Optional("temp_off_c", default=15): vol.All(
+            vol.Coerce(int), vol.Range(min=15, max=25)
+        ),
+        vol.Optional("weekdays_mask", default=ALL_DAYS_MASK): vol.All(
+            vol.Coerce(int), vol.Range(min=0, max=ALL_DAYS_MASK)
+        ),
+        vol.Optional("dongle_sn"): cv.string,
+    }
+)
+
+READ_REGISTER_SCHEMA = vol.Schema(
+    {
+        vol.Optional("register", default="010D"): cv.string,
+        vol.Optional("dongle_sn"): cv.string,
+    }
+)
+
+TEST_ACQ_CYCLE_SCHEMA = vol.Schema(
+    {
+        vol.Required("acq_cycle_s"): vol.All(
+            vol.Coerce(int), vol.Range(min=10, max=3600)
+        ),
+        vol.Optional("dongle_sn"): cv.string,
+    }
+)
 
 
 @dataclass
@@ -123,6 +169,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DynessConfigEntry) -> bo
         ) from err
 
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+    _register_services(hass)
     _LOGGER.info(
         "%s started on %s:%d",
         DOMAIN,
@@ -132,11 +179,93 @@ async def async_setup_entry(hass: HomeAssistant, entry: DynessConfigEntry) -> bo
     return True
 
 
+def _find_target_server(
+    hass: HomeAssistant, dongle_sn: str | None
+) -> DynessMqttProxyServer:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if dongle_sn:
+        for entry in entries:
+            if dongle_sn in entry.runtime_data.server.connected_dongle_sns():
+                return entry.runtime_data.server
+    for entry in entries:
+        if entry.runtime_data.server.connected_dongle_sns():
+            return entry.runtime_data.server
+    raise HomeAssistantError("No Dyness dongle is currently connected")
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    if hass.services.has_service(DOMAIN, SERVICE_SET_HEATING):
+        return
+
+    async def handle_set_heating(call: ServiceCall) -> None:
+        dongle_sn = call.data.get("dongle_sn")
+        server = _find_target_server(hass, dongle_sn)
+        try:
+            ok = await server.async_set_heating(
+                dongle_sn,
+                call.data["mode"],
+                start_time=call.data["start_time"],
+                end_time=call.data["end_time"],
+                temp_on_c=call.data["temp_on_c"],
+                temp_off_c=call.data["temp_off_c"],
+                weekdays_mask=call.data["weekdays_mask"],
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        if not ok:
+            raise HomeAssistantError("Failed to deliver heating command to dongle")
+
+    async def handle_read_register(call: ServiceCall) -> None:
+        dongle_sn = call.data.get("dongle_sn")
+        reg_text = str(call.data["register"]).strip().removeprefix("0x").removeprefix("0X")
+        try:
+            register = int(reg_text, 16)
+        except ValueError as err:
+            raise HomeAssistantError(f"Invalid hex register: {reg_text}") from err
+        server = _find_target_server(hass, dongle_sn)
+        ok = await server.async_read_register(dongle_sn, register)
+        if not ok:
+            raise HomeAssistantError("Failed to deliver read command to dongle")
+
+    async def handle_test_acq_cycle(call: ServiceCall) -> None:
+        dongle_sn = call.data.get("dongle_sn")
+        server = _find_target_server(hass, dongle_sn)
+        try:
+            ok = await server.async_test_acq_cycle(
+                dongle_sn, int(call.data["acq_cycle_s"])
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        if not ok:
+            raise HomeAssistantError("Failed to deliver acqCycle test to dongle")
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_SET_HEATING, handle_set_heating, schema=SET_HEATING_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_READ_REGISTER, handle_read_register, schema=READ_REGISTER_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_TEST_ACQ_CYCLE,
+        handle_test_acq_cycle,
+        schema=TEST_ACQ_CYCLE_SCHEMA,
+    )
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: DynessConfigEntry) -> bool:
     """Unload a config entry and stop the TCP server."""
     runtime = entry.runtime_data
     await runtime.server.async_stop()
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    remaining = [
+        e for e in hass.config_entries.async_loaded_entries(DOMAIN) if e.entry_id != entry.entry_id
+    ]
+    if not remaining:
+        for svc in (SERVICE_SET_HEATING, SERVICE_READ_REGISTER, SERVICE_TEST_ACQ_CYCLE):
+            if hass.services.has_service(DOMAIN, svc):
+                hass.services.async_remove(DOMAIN, svc)
+    return unloaded
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: DynessConfigEntry) -> None:

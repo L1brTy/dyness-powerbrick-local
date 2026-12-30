@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PKG_DIR = ROOT / "custom_components" / "dyness_powerbrick_local"
 
 
-def _load_integration_modules() -> tuple[types.ModuleType, types.ModuleType, types.ModuleType]:
+def _load_integration_modules() -> tuple[
+    types.ModuleType, types.ModuleType, types.ModuleType, types.ModuleType
+]:
     """Load const/mqtt_codec/decoder/server without requiring Home Assistant installed."""
     pkg_name = "_dyness_pkg"
     if pkg_name not in sys.modules:
@@ -36,11 +38,12 @@ def _load_integration_modules() -> tuple[types.ModuleType, types.ModuleType, typ
     _load("const")
     mqtt_codec = _load("mqtt_codec")
     decoder = _load("decoder")
+    heating = _load("heating")
     server = _load("server")
-    return mqtt_codec, decoder, server
+    return mqtt_codec, decoder, heating, server
 
 
-mqtt_codec, decoder, server_mod = _load_integration_modules()
+mqtt_codec, decoder, heating_mod, server_mod = _load_integration_modules()
 
 
 def _make_frame(adr: int, cid1: int, rtn: int, info: bytes, *, bad_checksum: int = 0) -> str:
@@ -143,6 +146,11 @@ class TestMetadataFiles(unittest.TestCase):
             set(en["entity"]["sensor"].keys()),
             set(de["entity"]["sensor"].keys()),
         )
+        for platform in ("binary_sensor", "select", "button"):
+            self.assertEqual(
+                set(en["entity"][platform].keys()),
+                set(de["entity"][platform].keys()),
+            )
         self.assertEqual(
             set(en["config"]["step"]["user"]["data"].keys()),
             set(de["config"]["step"]["user"]["data"].keys()),
@@ -210,6 +218,19 @@ class TestDecoder(unittest.TestCase):
 
         alarm_info = _build_44h_info(2, cell_alarm=1)
         self.assertEqual(decoder.decode_44h(alarm_info)["alarm_status"], "Alarm")
+
+        # Status flags: 0x0e80 (charging, heater off), 0x0e00 (idle, off), 0x0e60 (discharge+heating)
+        normal_44 = decoder.decode_44h(_build_44h_info(2, 0))
+        self.assertEqual(normal_44["status_flags_hex"], "0x0e80")
+        self.assertFalse(normal_44["heating_active"])
+        self.assertTrue(normal_44["status_bit_charge"])
+
+        heating_buf = bytearray(_build_44h_info(2, 0))
+        heating_buf[-3] = 0x60
+        heating_44 = decoder.decode_44h(bytes(heating_buf))
+        self.assertEqual(heating_44["status_flags_hex"], "0x0e60")
+        self.assertTrue(heating_44["heating_active"])
+        self.assertTrue(heating_44["status_bit_discharge"])
 
     def test_checksum_mismatch_modes(self) -> None:
         bad_frame = _make_frame(
@@ -429,6 +450,106 @@ class TestProxyServer(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             any(k == "battery" and key == "PACK00000000000088" and st["soc_pct"] == 50.0 for k, key, st in events)
         )
+
+    async def test_local_heating_and_read_commands_offline(self) -> None:
+        events: list[tuple[str, str, dict]] = []
+        proxy = server_mod.DynessMqttProxyServer(
+            server_mod.ProxyConfig(
+                listen_host="127.0.0.1",
+                listen_port=0,
+                proxy_mode="offline",
+            ),
+            lambda kind, key, state: events.append((kind, key, state)),
+        )
+        await proxy.async_start()
+        try:
+            r, w = await asyncio.open_connection("127.0.0.1", proxy.bound_port)
+            w.write(mqtt_codec.encode_connect("TESTDONGLE04"))
+            await w.drain()
+            await mqtt_codec.read_mqtt_packet(r)
+
+            w.write(
+                mqtt_codec.encode_publish(
+                    "/dyness/keepalive/TESTDONGLE04",
+                    json.dumps({"dongleSn": "TESTDONGLE04", "keepalive": "PINGREQ"}),
+                )
+            )
+            await w.drain()
+            await asyncio.sleep(0.05)
+
+            ok_heat = await proxy.async_set_heating(
+                "TESTDONGLE04",
+                "custom",
+                start_time="22:51",
+                end_time="23:00",
+                temp_on_c=14,
+                temp_off_c=19,
+            )
+            self.assertTrue(ok_heat)
+            pkt_ctrl = await mqtt_codec.read_mqtt_packet(r)
+            assert pkt_ctrl is not None
+            topic_c, _, _, body_c = mqtt_codec.parse_publish(pkt_ctrl[1], pkt_ctrl[2])
+            self.assertEqual(topic_c, "/dyness/ctrl/TESTDONGLE04")
+            ctrl_json = json.loads(body_c.decode("utf-8"))
+            decoded = heating_mod.decode_heating_frame(ctrl_json["writes"])
+            assert decoded is not None
+            self.assertEqual(decoded["heating_mode"], "custom")
+            self.assertEqual(decoded["heating_start_time"], "22:51")
+            self.assertEqual(decoded["heating_end_time"], "23:00")
+            self.assertEqual(decoded["heating_temp_on_c"], 14)
+            self.assertEqual(decoded["heating_temp_off_c"], 19)
+
+            ok_read = await proxy.async_read_register("TESTDONGLE04", heating_mod.REG_STATUS_010C)
+            self.assertTrue(ok_read)
+            pkt_read = await mqtt_codec.read_mqtt_packet(r)
+            assert pkt_read is not None
+            topic_r, _, _, body_r = mqtt_codec.parse_publish(pkt_read[1], pkt_read[2])
+            self.assertEqual(topic_r, "/dyness/read/TESTDONGLE04")
+            self.assertEqual(json.loads(body_r.decode("utf-8"))["reads"], "A00A010C010000915ED00D")
+
+            # Simulate dongle reply stored in last_battery_reply
+            w.write(
+                mqtt_codec.encode_publish(
+                    "/dyness/read/TESTDONGLE04/resp",
+                    json.dumps({"dongleSn": "TESTDONGLE04", "result": "ok"}),
+                )
+            )
+            await w.drain()
+            await asyncio.sleep(0.05)
+            w.close()
+            await w.wait_closed()
+        finally:
+            await proxy.async_stop()
+
+        self.assertEqual(proxy.proxy_state["last_battery_reply"], "/dyness/read/TESTDONGLE04/resp")
+
+
+class TestHeatingCodec(unittest.TestCase):
+    def test_read_and_write_frames_roundtrip(self) -> None:
+        self.assertEqual(
+            heating_mod.build_read_frame(heating_mod.REG_STATUS_010C),
+            "A00A010C010000915ED00D",
+        )
+        self.assertEqual(
+            heating_mod.build_read_frame(heating_mod.REG_HEATING),
+            "A00A010D010000E7EAD00D",
+        )
+        for mode in ("default", "performance", "custom"):
+            slots = heating_mod.build_heating_preset_slots(
+                mode, start_time="08:00", end_time="16:30", temp_on_c=12, temp_off_c=18
+            )
+            frame = heating_mod.build_heating_write_frame(slots)
+            parsed = heating_mod.decode_heating_frame(frame)
+            assert parsed is not None
+            self.assertEqual(parsed["heating_mode"], mode)
+
+    def test_validation_rejects_bad_hysteresis_and_bounds(self) -> None:
+        with self.assertRaises(ValueError):
+            heating_mod.build_heating_preset_slots("custom", temp_on_c=15, temp_off_c=18)
+        with self.assertRaises(ValueError):
+            heating_mod.build_heating_preset_slots("custom", temp_on_c=5, temp_off_c=15)
+        with self.assertRaises(ValueError):
+            heating_mod.build_heating_preset_slots("custom", start_time="25:00", end_time="23:00")
 
 
 if __name__ == "__main__":

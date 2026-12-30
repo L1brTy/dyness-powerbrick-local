@@ -1,0 +1,107 @@
+set_heating:
+  name: Set heating schedule
+  description: Sends a local MQTT heating mode/schedule command (register 0x010D) directly to a connected Dyness BL602 dongle.
+  fields:
+    mode:
+      name: Mode
+      description: Heating preset or custom schedule.
+      required: true
+      default: default
+      selector:
+        select:
+          options:
+            - default
+            - performance
+            - custom
+    start_time:
+      name: Start time
+      description: Custom mode start time (HH:MM).
+      required: false
+      default: "00:00"
+      selector:
+        text:
+    end_time:
+      name: End time
+      description: Custom mode end time (HH:MM).
+      required: false
+      default: "23:59"
+      selector:
+        text:
+    temp_on_c:
+      name: Turn-on temperature (C)
+      description: Custom mode turn-on threshold (10..20 C).
+      required: false
+      default: 10
+      selector:
+        number:
+          min: 10
+          max: 20
+          step: 1
+          unit_of_measurement: "°C"
+    temp_off_c:
+      name: Turn-off temperature (C)
+      description: Custom mode turn-off threshold (15..25 C, at least 5 C above turn-on).
+      required: false
+      default: 15
+      selector:
+        number:
+          min: 15
+          max: 25
+          step: 1
+          unit_of_measurement: "°C"
+    weekdays_mask:
+      name: Weekdays bitmask
+      description: 7-bit mask (127 = Mon-Sun).
+      required: false
+      default: 127
+      selector:
+        number:
+          min: 0
+          max: 127
+          step: 1
+    dongle_sn:
+      name: Dongle serial number
+      description: Optional target dongle SN (defaults to the first connected dongle).
+      required: false
+      selector:
+        text:
+
+read_register:
+  name: Read register (read-only)
+  description: Sends a read-only /dyness/read/<dongleSn> frame (e.g. 010D for heating config or 010C for status) and stores the reply in the Last battery reply diagnostic sensor.
+  fields:
+    register:
+      name: Register (hex)
+      description: 4-hex-digit register address (default 010D).
+      required: false
+      default: "010D"
+      selector:
+        text:
+    dongle_sn:
+      name: Dongle serial number
+      description: Optional target dongle SN (defaults to the first connected dongle).
+      required: false
+      selector:
+        text:
+
+test_acq_cycle:
+  name: Test acquisition cycle
+  description: Sends a /dyness/dongle/set/<dongleSn> message with acqCycle to test whether the dongle firmware accepts a custom reporting interval.
+  fields:
+    acq_cycle_s:
+      name: Interval (seconds)
+      description: Desired reporting interval in seconds (10..3600).
+      required: true
+      default: 60
+      selector:
+        number:
+          min: 10
+          max: 3600
+          step: 10
+          unit_of_measurement: s
+    dongle_sn:
+      name: Dongle serial number
+      description: Optional target dongle SN (defaults to the first connected dongle).
+      required: false
+      selector:
+        text:

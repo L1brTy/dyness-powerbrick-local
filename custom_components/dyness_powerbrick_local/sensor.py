@@ -170,7 +170,13 @@ BATTERY_SENSORS: tuple[DynessSensorDescription, ...] = (
         key="alarm_status",
         translation_key="alarm_status",
         entity_category=EntityCategory.DIAGNOSTIC,
-        extra_attr_keys=("alarm_raw",),
+        extra_attr_keys=("alarm_raw", "status_flags_hex"),
+    ),
+    DynessSensorDescription(
+        key="status_flags_hex",
+        translation_key="status_flags_hex",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        extra_attr_keys=("status_bit_charge", "status_bit_discharge", "status_bit_heating"),
     ),
     DynessSensorDescription(
         key="firmware_version",
@@ -397,6 +403,12 @@ PROXY_SENSORS: tuple[DynessSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         extra_attr_keys=("last_blocked_cloud_tx_payload",),
     ),
+    DynessSensorDescription(
+        key="last_battery_reply",
+        translation_key="last_battery_reply",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        extra_attr_keys=("last_battery_reply_payload",),
+    ),
 )
 
 
@@ -411,7 +423,7 @@ def _battery_dynamic_descriptions(
             descs.append(
                 DynessSensorDescription(
                     key=key,
-                    name=f"Cell {i:02d}",
+                    translation_key=key,
                     native_unit_of_measurement=UnitOfElectricPotential.VOLT,
                     device_class=SensorDeviceClass.VOLTAGE,
                     state_class=SensorStateClass.MEASUREMENT,
@@ -425,7 +437,7 @@ def _battery_dynamic_descriptions(
             descs.append(
                 DynessSensorDescription(
                     key=key,
-                    name=f"Cell temperature {i}",
+                    translation_key=key,
                     native_unit_of_measurement=UnitOfTemperature.CELSIUS,
                     device_class=SensorDeviceClass.TEMPERATURE,
                     state_class=SensorStateClass.MEASUREMENT,
