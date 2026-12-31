@@ -122,6 +122,10 @@
       "wifi_strength": { "name": "WiFi signal strength" },
       "wifi_ip": { "name": "WiFi IP address" },
       "wifi_ssid": { "name": "WiFi SSID" },
+      "heating_slot_1": { "name": "Heating schedule 1" },
+      "heating_slot_2": { "name": "Heating schedule 2" },
+      "heating_slot_3": { "name": "Heating schedule 3" },
+      "heating_slot_4": { "name": "Heating schedule 4" },
       "connected_clients": { "name": "Connected clients" },
       "packets_received": { "name": "Packets received" },
       "blocked_cloud_packets": { "name": "Blocked cloud packets" },
@@ -142,6 +146,12 @@
           "custom": "Custom"
         }
       }
+    },
+    "switch": {
+      "heating_slot_1_enabled": { "name": "Heating schedule 1" },
+      "heating_slot_2_enabled": { "name": "Heating schedule 2" },
+      "heating_slot_3_enabled": { "name": "Heating schedule 3" },
+      "heating_slot_4_enabled": { "name": "Heating schedule 4" }
     },
     "button": {
       "read_heating_config": { "name": "Read heating config (0x010D)" },

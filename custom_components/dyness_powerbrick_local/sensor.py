@@ -43,6 +43,7 @@ class DynessSensorDescription(SensorEntityDescription):
     """Describes a Dyness PowerBrick Local sensor."""
 
     extra_attr_keys: tuple[str, ...] = ()
+    extra_attrs_dict_key: str | None = None
 
 
 BATTERY_SENSORS: tuple[DynessSensorDescription, ...] = (
@@ -363,6 +364,26 @@ DONGLE_SENSORS: tuple[DynessSensorDescription, ...] = (
         translation_key="wifi_ssid",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    DynessSensorDescription(
+        key="heating_slot_1",
+        translation_key="heating_slot_1",
+        extra_attrs_dict_key="heating_slot_1_data",
+    ),
+    DynessSensorDescription(
+        key="heating_slot_2",
+        translation_key="heating_slot_2",
+        extra_attrs_dict_key="heating_slot_2_data",
+    ),
+    DynessSensorDescription(
+        key="heating_slot_3",
+        translation_key="heating_slot_3",
+        extra_attrs_dict_key="heating_slot_3_data",
+    ),
+    DynessSensorDescription(
+        key="heating_slot_4",
+        translation_key="heating_slot_4",
+        extra_attrs_dict_key="heating_slot_4_data",
+    ),
 )
 
 PROXY_SENSORS: tuple[DynessSensorDescription, ...] = (
@@ -586,6 +607,10 @@ class DynessLocalSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.extra_attrs_dict_key:
+            nested = self._state_data.get(self.entity_description.extra_attrs_dict_key)
+            if isinstance(nested, dict):
+                return dict(nested)
         if not self.entity_description.extra_attr_keys:
             return None
         attrs = {

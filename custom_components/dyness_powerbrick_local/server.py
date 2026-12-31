@@ -24,6 +24,7 @@ from .heating import (
     ALL_DAYS_MASK,
     REG_HEATING,
     build_heating_preset_slots,
+    build_heating_slot_update,
     build_heating_write_frame,
     build_read_frame,
     decode_heating_frame,
@@ -85,6 +86,8 @@ class DynessMqttProxyServer:
         )
         self._server: asyncio.AbstractServer | None = None
         self._client_tasks: set[asyncio.Task[None]] = set()
+        self._auto_read_tasks: set[asyncio.Task[None]] = set()
+        self._auto_read_done: set[str] = set()
         self._dongle_state: dict[str, dict[str, Any]] = {}
         self._dongle_writers: dict[str, asyncio.StreamWriter] = {}
         self._proxy_key = f"port_{config.listen_port}"
@@ -147,14 +150,17 @@ class DynessMqttProxyServer:
             self._server.close()
         # Cancel active sessions and close sockets BEFORE wait_closed() so
         # Python 3.12+/3.14 asyncio never deadlocks during HA config reload.
+        for task in list(self._auto_read_tasks):
+            task.cancel()
         for task in list(self._client_tasks):
             task.cancel()
         for writer in list(self._dongle_writers.values()):
             writer.close()
-        if self._client_tasks:
+        all_tasks = list(self._client_tasks | self._auto_read_tasks)
+        if all_tasks:
             try:
                 await asyncio.wait_for(
-                    asyncio.gather(*self._client_tasks, return_exceptions=True),
+                    asyncio.gather(*all_tasks, return_exceptions=True),
                     timeout=3.0,
                 )
             except TimeoutError:
@@ -165,6 +171,8 @@ class DynessMqttProxyServer:
             except TimeoutError:
                 _LOGGER.debug("Timed out waiting for server socket to close")
             self._server = None
+        self._auto_read_tasks.clear()
+        self._auto_read_done.clear()
         self._client_tasks.clear()
         self._dongle_writers.clear()
         self.proxy_state["connected_clients"] = 0
@@ -261,6 +269,79 @@ class DynessMqttProxyServer:
             if decoded is not None:
                 self._merge_dongle_state(target_sn, decoded)
         return ok
+
+    async def async_set_heating_slot(
+        self,
+        dongle_sn: str | None,
+        slot_index: int,
+        *,
+        enabled: bool | None = None,
+        start_time: str | None = None,
+        end_time: str | None = None,
+        temp_on_c: int | None = None,
+        temp_off_c: int | None = None,
+        weekdays_mask: int | None = None,
+        enforce_custom_hysteresis: bool = False,
+    ) -> bool:
+        """Update one of the 4 heating schedule slots while preserving the others."""
+        target_sn = dongle_sn or next(iter(self._dongle_writers), None)
+        if not target_sn:
+            return False
+        current_slots = self._dongle_state.get(target_sn, {}).get("heating_slots")
+        if not isinstance(current_slots, list) or len(current_slots) != 4:
+            raise ValueError(
+                "Heating schedule not loaded yet; press Read heating config (0x010D) first"
+            )
+        slots = build_heating_slot_update(
+            current_slots,
+            slot_index,
+            enabled=enabled,
+            start_time=start_time,
+            end_time=end_time,
+            temp_on_c=temp_on_c,
+            temp_off_c=temp_off_c,
+            weekdays_mask=weekdays_mask,
+            enforce_custom_hysteresis=enforce_custom_hysteresis,
+        )
+        frame_hex = build_heating_write_frame(slots)
+        payload = {
+            "version": None,
+            "dongleSn": target_sn,
+            "timestamp": str(int(datetime.now(UTC).timestamp() * 1_000_000_000)),
+            "deviceSn": None,
+            "writes": frame_hex,
+            "result": None,
+        }
+        ok = await self.async_send_command(
+            target_sn, f"/dyness/ctrl/{target_sn}", payload
+        )
+        if ok:
+            decoded = decode_heating_frame(frame_hex)
+            if decoded is not None:
+                self._merge_dongle_state(target_sn, decoded)
+        return ok
+
+    def _schedule_initial_heating_read(self, dongle_sn: str) -> None:
+        if dongle_sn in self._auto_read_done:
+            return
+        if "heating_slots" in self._dongle_state.get(dongle_sn, {}):
+            self._auto_read_done.add(dongle_sn)
+            return
+        self._auto_read_done.add(dongle_sn)
+
+        async def _auto_read() -> None:
+            try:
+                await asyncio.sleep(2.0)
+                if dongle_sn in self._dongle_writers:
+                    await self.async_read_register(dongle_sn, REG_HEATING)
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:
+                _LOGGER.debug("Initial 0x010D auto-read failed for %s: %s", dongle_sn, err)
+
+        task = asyncio.create_task(_auto_read())
+        self._auto_read_tasks.add(task)
+        task.add_done_callback(self._auto_read_tasks.discard)
 
     async def async_read_register(
         self, dongle_sn: str | None, register: int = REG_HEATING
@@ -368,6 +449,7 @@ class DynessMqttProxyServer:
         dongle_sn = str(dongle_sn_raw) if dongle_sn_raw else None
         if dongle_sn:
             self._dongle_writers[dongle_sn] = cli_writer
+            self._schedule_initial_heating_read(dongle_sn)
 
         if topic.startswith("/dyness/keepalive/"):
             _LOGGER.debug("Keepalive from %s", dongle_sn)
@@ -615,6 +697,7 @@ class DynessMqttProxyServer:
             for sn in session_dongles:
                 if self._dongle_writers.get(sn) is cli_writer:
                     self._dongle_writers.pop(sn, None)
+                    self._auto_read_done.discard(sn)
             for writer in (cli_writer, up_writer):
                 if writer is not None:
                     writer.close()

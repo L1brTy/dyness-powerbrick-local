@@ -22,10 +22,12 @@ No extra cable to the CAN/RS485 port is needed: the dongle already speaks **plai
 - **All sensors exposed natively per device:**
   - **Per Battery (`Master` / `Slave`, keyed by real serial number from `94H`):** SoC, power, current, pack voltage, status, cycles, remaining/total Ah & kWh, min/max/spread cell voltage, **all 16 individual cell voltages**, BMS/PCB temperature, all 4 cell temperature probes (+ min/max), alarm status, **BMS status flags** (`0x0e80`/`0x0e00`/`0x0e60`), **`Heating active` binary sensor**, firmware version, BMS serial number, role.
   - **System (`65H` / `63H`):** aggregate voltage/current/power, SoC, SoH, module count, max/min cell (+ module/cell index attributes), cell & BMS temperatures, charge/discharge voltage & current limits.
-  - **WiFi Dongle (`DAG-ZH-LV-3.3`):** model, firmware, hardware version, `acqCycle`, SSID, IP, signal strength, **`Heating mode` selector** (`Default` / `Performance` / `Custom`), and read-only diagnostic poll buttons (`0x010D` heating config / `0x010C`).
+  - **WiFi Dongle (`DAG-ZH-LV-3.3`):** model, firmware, hardware version, `acqCycle`, SSID, IP, signal strength, **`Heating mode` selector** (`Default` / `Performance` / `Custom`), **all 4 Time-of-Use heating schedule sensors & switches (`Heating schedule 1`–`4`)**, and read-only diagnostic poll buttons (`0x010D` heating config / `0x010C`).
   - **Local Proxy Diagnostics:** connected clients, packets received, blocked cloud packets, last packet timestamp, last cloud TX topic, last blocked cloud TX topic, **last battery reply topic**.
 - **Local Heating Control (works in `allowlist` & `offline` mode!):**
-  - Switch between `Default`, `Performance` (`18 °C → 22 °C`), and `Custom` (time window, `10–20 °C` on / `15–25 °C` off, hysteresis ≥ 5 °C) via the **`Heating mode`** select entity or the `dyness_powerbrick_local.set_heating` service.
+  - **Auto-reads `0x010D`** ~2 s after a dongle connects so `Heating mode` and all 4 Time-of-Use heating schedules populate automatically on startup.
+  - Toggle individual periods directly with **`Heating schedule 1`–`4` switches** (preserving the other 3 slots untouched) and view each slot's summary + structured attributes (`enabled`, `start_time`, `end_time`, `temp_on_c`, `temp_off_c`, `weekdays_mask`, `weekdays`).
+  - Switch between `Default`, `Performance` (`18 °C → 22 °C`), and `Custom` (time window, `10–20 °C` on / `15–25 °C` off, hysteresis ≥ 5 °C) via the **`Heating mode`** select entity or the `dyness_powerbrick_local.set_heating` service (pass optional `slot: 1..4` and `enabled` to update a single slot).
   - Read back the stored schedule directly from the battery via **`Read heating config (0x010D)`** (`op=0x03`, 32-byte reply with CRC-16/XMODEM verification).
   - *Tip:* Dyness internal heating pads draw power behind the BMS shunt (invisible to inverters like Deye); combine `(-inverter_battery_power) - dyness_system_power` as a template sensor to see real internal heating power.
 - **Zero credentials leaked:** `CONNECT` usernames/passwords are never logged or exposed.
@@ -102,7 +104,7 @@ The dongle connects to `euiot.dyness.com:1883` (cannot be changed on the dongle 
 
 ## Services
 
-- `dyness_powerbrick_local.set_heating` – set `default`, `performance`, or `custom` heating schedule locally (`0x010D`).
+- `dyness_powerbrick_local.set_heating` – set `default`, `performance`, or `custom` heating schedule locally (`0x010D`); pass optional `slot` (`1`–`4`) and `enabled` with `mode: custom` to edit one Time-of-Use slot without overwriting the others.
 - `dyness_powerbrick_local.read_register` – send a safe read-only register query (default `010D`).
 - `dyness_powerbrick_local.test_acq_cycle` – experimental `/dyness/dongle/set/<sn>` `acqCycle` test (`top_level`, `top_level_int`, `config`, `config_int`).
 

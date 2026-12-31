@@ -50,21 +50,24 @@ PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
     Platform.SELECT,
+    Platform.SWITCH,
     Platform.BUTTON,
 ]
 
 SET_HEATING_SCHEMA = vol.Schema(
     {
         vol.Required("mode"): vol.In(HEATING_MODES),
-        vol.Optional("start_time", default="00:00"): cv.string,
-        vol.Optional("end_time", default="23:59"): cv.string,
-        vol.Optional("temp_on_c", default=10): vol.All(
+        vol.Optional("slot"): vol.All(vol.Coerce(int), vol.Range(min=1, max=4)),
+        vol.Optional("enabled"): cv.boolean,
+        vol.Optional("start_time"): cv.string,
+        vol.Optional("end_time"): cv.string,
+        vol.Optional("temp_on_c"): vol.All(
             vol.Coerce(int), vol.Range(min=10, max=20)
         ),
-        vol.Optional("temp_off_c", default=15): vol.All(
+        vol.Optional("temp_off_c"): vol.All(
             vol.Coerce(int), vol.Range(min=15, max=25)
         ),
-        vol.Optional("weekdays_mask", default=ALL_DAYS_MASK): vol.All(
+        vol.Optional("weekdays_mask"): vol.All(
             vol.Coerce(int), vol.Range(min=0, max=ALL_DAYS_MASK)
         ),
         vol.Optional("dongle_sn"): cv.string,
@@ -203,16 +206,30 @@ def _register_services(hass: HomeAssistant) -> None:
     async def handle_set_heating(call: ServiceCall) -> None:
         dongle_sn = call.data.get("dongle_sn")
         server = _find_target_server(hass, dongle_sn)
+        slot_num = call.data.get("slot")
         try:
-            ok = await server.async_set_heating(
-                dongle_sn,
-                call.data["mode"],
-                start_time=call.data["start_time"],
-                end_time=call.data["end_time"],
-                temp_on_c=call.data["temp_on_c"],
-                temp_off_c=call.data["temp_off_c"],
-                weekdays_mask=call.data["weekdays_mask"],
-            )
+            if slot_num is not None and call.data["mode"] == "custom":
+                ok = await server.async_set_heating_slot(
+                    dongle_sn,
+                    int(slot_num) - 1,
+                    enabled=call.data.get("enabled"),
+                    start_time=call.data.get("start_time"),
+                    end_time=call.data.get("end_time"),
+                    temp_on_c=call.data.get("temp_on_c"),
+                    temp_off_c=call.data.get("temp_off_c"),
+                    weekdays_mask=call.data.get("weekdays_mask"),
+                    enforce_custom_hysteresis=True,
+                )
+            else:
+                ok = await server.async_set_heating(
+                    dongle_sn,
+                    call.data["mode"],
+                    start_time=call.data.get("start_time", "00:00"),
+                    end_time=call.data.get("end_time", "23:59"),
+                    temp_on_c=call.data.get("temp_on_c", 10),
+                    temp_off_c=call.data.get("temp_off_c", 15),
+                    weekdays_mask=call.data.get("weekdays_mask", ALL_DAYS_MASK),
+                )
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
         if not ok:

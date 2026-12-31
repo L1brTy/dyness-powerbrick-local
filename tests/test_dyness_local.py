@@ -146,7 +146,7 @@ class TestMetadataFiles(unittest.TestCase):
             set(en["entity"]["sensor"].keys()),
             set(de["entity"]["sensor"].keys()),
         )
-        for platform in ("binary_sensor", "select", "button"):
+        for platform in ("binary_sensor", "select", "switch", "button"):
             self.assertEqual(
                 set(en["entity"][platform].keys()),
                 set(de["entity"][platform].keys()),
@@ -541,6 +541,74 @@ class TestProxyServer(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(dongle_custom)
         self.assertEqual(dongle_custom[-1]["heating_end_time"], "12:00")
         self.assertEqual(dongle_custom[-1]["heating_mode"], "custom")
+        self.assertIn("08:30–12:00", dongle_custom[-1]["heating_slot_1"])
+        self.assertTrue(dongle_custom[-1]["heating_slot_1_enabled"])
+        self.assertFalse(dongle_custom[-1]["heating_slot_2_enabled"])
+        self.assertEqual(dongle_custom[-1]["heating_slot_1_data"]["weekdays"], "Mon-Sun")
+
+    async def test_single_slot_update_preserves_other_slots(self) -> None:
+        events: list[tuple[str, str, dict]] = []
+        proxy = server_mod.DynessMqttProxyServer(
+            server_mod.ProxyConfig(
+                listen_host="127.0.0.1",
+                listen_port=0,
+                proxy_mode="offline",
+            ),
+            lambda kind, key, state: events.append((kind, key, state)),
+        )
+        await proxy.async_start()
+        try:
+            r, w = await asyncio.open_connection("127.0.0.1", proxy.bound_port)
+            w.write(mqtt_codec.encode_connect("TESTDONGLE_SLOT"))
+            await w.drain()
+            await mqtt_codec.read_mqtt_packet(r)
+            w.write(
+                mqtt_codec.encode_publish(
+                    "/dyness/keepalive/TESTDONGLE_SLOT",
+                    json.dumps({"dongleSn": "TESTDONGLE_SLOT", "keepalive": "PINGREQ"}),
+                )
+            )
+            await w.drain()
+            await asyncio.sleep(0.05)
+
+            await proxy.async_set_heating(
+                "TESTDONGLE_SLOT",
+                "custom",
+                start_time="06:00",
+                end_time="09:00",
+                temp_on_c=11,
+                temp_off_c=16,
+            )
+            await mqtt_codec.read_mqtt_packet(r)
+
+            ok_slot2 = await proxy.async_set_heating_slot(
+                "TESTDONGLE_SLOT",
+                1,
+                enabled=True,
+                start_time="17:00",
+                end_time="20:00",
+                temp_on_c=12,
+                temp_off_c=18,
+                enforce_custom_hysteresis=True,
+            )
+            self.assertTrue(ok_slot2)
+            pkt2 = await mqtt_codec.read_mqtt_packet(r)
+            assert pkt2 is not None
+            _, _, _, body2 = mqtt_codec.parse_publish(pkt2[1], pkt2[2])
+            dec2 = heating_mod.decode_heating_frame(json.loads(body2.decode("utf-8"))["writes"])
+            assert dec2 is not None
+            self.assertTrue(dec2["heating_slot_1_enabled"])
+            self.assertEqual(dec2["heating_slot_1_data"]["start_time"], "06:00")
+            self.assertTrue(dec2["heating_slot_2_enabled"])
+            self.assertEqual(dec2["heating_slot_2_data"]["start_time"], "17:00")
+            self.assertEqual(dec2["heating_slot_2_data"]["temp_off_c"], 18)
+            self.assertFalse(dec2["heating_slot_3_enabled"])
+            self.assertFalse(dec2["heating_slot_4_enabled"])
+
+            w.close()
+            await w.wait_closed()
+        finally:
+            await proxy.async_stop()
 
     async def test_async_stop_does_not_deadlock_with_active_client(self) -> None:
         proxy = server_mod.DynessMqttProxyServer(

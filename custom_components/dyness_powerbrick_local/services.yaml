@@ -13,6 +13,21 @@ set_heating:
             - default
             - performance
             - custom
+    slot:
+      name: Slot (1-4)
+      description: Optional Time-of-Use heating slot to update in custom mode (1..4) while preserving the other 3 slots.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 4
+          step: 1
+    enabled:
+      name: Enabled
+      description: Enable or disable the selected slot (only used with slot + mode custom).
+      required: false
+      selector:
+        boolean:
     start_time:
       name: Start time
       description: Custom mode start time (HH:MM).

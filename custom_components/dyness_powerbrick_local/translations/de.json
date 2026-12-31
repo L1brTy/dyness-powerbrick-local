@@ -122,6 +122,10 @@
       "wifi_strength": { "name": "WLAN-Signalstärke" },
       "wifi_ip": { "name": "WLAN-IP-Adresse" },
       "wifi_ssid": { "name": "WLAN-SSID" },
+      "heating_slot_1": { "name": "Heizplan 1" },
+      "heating_slot_2": { "name": "Heizplan 2" },
+      "heating_slot_3": { "name": "Heizplan 3" },
+      "heating_slot_4": { "name": "Heizplan 4" },
       "connected_clients": { "name": "Verbundene Clients" },
       "packets_received": { "name": "Empfangene Pakete" },
       "blocked_cloud_packets": { "name": "Geblockte Cloud-Pakete" },
@@ -142,6 +146,12 @@
           "custom": "Benutzerdefiniert"
         }
       }
+    },
+    "switch": {
+      "heating_slot_1_enabled": { "name": "Heizplan 1" },
+      "heating_slot_2_enabled": { "name": "Heizplan 2" },
+      "heating_slot_3_enabled": { "name": "Heizplan 3" },
+      "heating_slot_4_enabled": { "name": "Heizplan 4" }
     },
     "button": {
       "read_heating_config": { "name": "Heizungskonfig lesen (0x010D)" },
